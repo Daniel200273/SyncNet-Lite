@@ -1,0 +1,62 @@
+# SyncNet-Lite base configuration.
+#
+# frame_rate = audio.sample_rate / audio.hop_length = 22050 / 256 = 86.13 fps
+# Face targets are resampled to that rate at preprocessing time. Changing
+# hop_length invalidates every preprocessed face array.
+
+audio:
+  sample_rate: 22050
+  n_fft: 1024
+  hop_length: 256
+  win_length: 1024
+  n_mels: 80
+  f_min: 0.0
+  f_max: 8000.0
+
+face:
+  n_blendshapes: 52
+  source_fps: 60.0
+
+text:
+  vocab_size: 192
+  pad_id: 0
+  use_phonemes: true
+  language: en-us
+
+model:
+  d_model: 256
+  n_heads: 2
+  d_ff: 1024
+  dropout: 0.1
+  encoder_layers: 4
+  audio_decoder_layers: 4
+  face_decoder_layers: 2
+  duration_predictor_kernel: 3
+  duration_predictor_layers: 2
+  max_frames: 2000
+
+loss:
+  mel: 1.0
+  face: 1.0
+  duration: 0.1
+  # Leave at 0.0 for the first ~20k steps. The sync term refines an alignment that
+  # already roughly exists; switched on from scratch it mostly adds gradient noise.
+  sync: 0.0
+
+train:
+  batch_size: 16
+  learning_rate: 1.0
+  warmup_steps: 4000
+  max_steps: 200000
+  grad_clip: 1.0
+  log_every: 100
+  checkpoint_every: 5000
+  seed: 1234
+  num_workers: 4
+  device: cuda
+
+data:
+  root: data/processed
+  train_manifest: data/processed/train.jsonl
+  val_manifest: data/processed/val.jsonl
+  max_frames: 1000

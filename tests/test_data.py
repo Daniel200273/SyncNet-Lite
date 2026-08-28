@@ -1,4 +1,4 @@
-"""Tests for the data path that do not need real audio or video."""
+"""Symbol table and batching. Face resampling lives in test_face.py."""
 
 from __future__ import annotations
 
@@ -6,9 +6,9 @@ import numpy as np
 import pytest
 import torch
 
-from syncnet_lite.config import AudioConfig, Config, FaceConfig
+from syncnet_lite.config import AudioConfig, Config
 from syncnet_lite.data.dataset import Utterance, collate
-from syncnet_lite.data.face import clamp_to_valid_range, resample_to_frame_rate, smooth
+from syncnet_lite.data.face import resample_to_frame_rate, smooth
 from syncnet_lite.data.text import PAD_ID, SYMBOLS, VOCAB_SIZE, phonemes_to_ids
 
 
@@ -19,22 +19,13 @@ def test_pad_is_index_zero():
 
 
 def test_unknown_phonemes_map_to_unk():
-    ids = phonemes_to_ids(["AA1", "NOT_A_PHONEME"], add_boundaries=False)
+    ids = phonemes_to_ids(["AA", "NOT_A_PHONEME"], add_boundaries=False)
     assert ids[1] == SYMBOLS.index("<unk>")
 
 
 def test_vocab_fits_configured_size():
     """The embedding table must be at least as large as the symbol inventory."""
     assert VOCAB_SIZE <= Config().text.vocab_size, "bump text.vocab_size in the configs"
-
-
-def test_face_resampling_hits_target_frame_count():
-    audio = AudioConfig()
-    source = np.random.rand(60, 52).astype(np.float32)  # 1 second at 60 fps
-    target_frames = int(round(audio.frame_rate))
-
-    resampled = resample_to_frame_rate(source, 60.0, audio, target_frames)
-    assert resampled.shape == (target_frames, 52)
 
 
 def test_face_resampling_preserves_endpoints():
@@ -44,11 +35,6 @@ def test_face_resampling_preserves_endpoints():
 
     assert resampled[0, 0] == pytest.approx(0.0, abs=1e-5)
     assert resampled[-1, 0] == pytest.approx(1.0, abs=0.05)
-
-
-def test_clamp_respects_rig_range():
-    clamped = clamp_to_valid_range(np.array([[-0.5, 1.7]], dtype=np.float32), FaceConfig())
-    assert clamped.min() >= 0.0 and clamped.max() <= 1.0
 
 
 def test_smoothing_keeps_length():

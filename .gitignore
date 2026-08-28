@@ -1,0 +1,33 @@
+# Corpus and everything derived from it.
+#
+# GRID is ~3 GB for one speaker before preprocessing, and preprocessing roughly
+# doubles it. None of it belongs in git: it is redistributable from Zenodo
+# (record 3625687), and the manifests record exactly which utterances were used,
+# so a run is reproducible from the config plus the corpus rather than from a
+# checked-in copy of the corpus.
+# models/ holds face_landmarker.task and any vocoder checkpoints.
+data/
+runs/
+samples/
+models/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

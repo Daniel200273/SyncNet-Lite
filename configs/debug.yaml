@@ -1,4 +1,4 @@
-# Tiny config for smoke tests: overfits a handful of utterances on CPU in minutes.
+# Tiny config for smoke tests: overfits a handful of utterances in minutes.
 # If this does not drive the loss near zero, the bug is in the model, not the data.
 
 model:
@@ -9,6 +9,7 @@ model:
   audio_decoder_layers: 2
   face_decoder_layers: 1
   max_frames: 500
+  heads: [audio, face]
 
 loss:
   mel: 1.0
@@ -23,10 +24,10 @@ train:
   log_every: 10
   checkpoint_every: 250
   num_workers: 0
-  device: cpu
+  device: auto
 
 data:
-  root: data/debug
-  train_manifest: data/debug/train.jsonl
-  val_manifest: data/debug/val.jsonl
+  root: data/processed
+  train_manifest: data/processed/train.jsonl
+  val_manifest: data/processed/val.jsonl
   max_frames: 300

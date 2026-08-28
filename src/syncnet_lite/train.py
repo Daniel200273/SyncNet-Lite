@@ -14,7 +14,7 @@ from pathlib import Path
 import torch
 from torch.utils.data import DataLoader
 
-from .config import Config
+from .config import Config, resolve_device
 from .data.dataset import SyncNetDataset, collate
 from .losses import compute_loss
 from .models import SyncNetLite
@@ -48,7 +48,7 @@ def build_dataloaders(config: Config) -> tuple[DataLoader, DataLoader]:
 def noam_schedule(step: int, warmup: int, d_model: int) -> float:
     """Inverse-sqrt schedule with linear warmup, as a multiplier on the base LR."""
     step = max(step, 1)
-    return (d_model ** -0.5) * min(step ** -0.5, step * warmup ** -1.5)
+    return (d_model**-0.5) * min(step**-0.5, step * warmup**-1.5)
 
 
 def train_step(model, batch, config: Config, device: str) -> dict[str, float]:
@@ -63,6 +63,7 @@ def train_step(model, batch, config: Config, device: str) -> dict[str, float]:
         duration_target=durations,
         phoneme_padding_mask=batch["phoneme_padding_mask"].to(device),
         weights=config.loss,
+        jaw_open_index=config.face.jaw_open_index,
     )
     breakdown.total.backward()
     return breakdown.to_log()
@@ -85,6 +86,7 @@ def evaluate(model, loader, config: Config, device: str) -> dict[str, float]:
             duration_target=durations,
             phoneme_padding_mask=batch["phoneme_padding_mask"].to(device),
             weights=config.loss,
+            jaw_open_index=config.face.jaw_open_index,
         )
         for key, value in breakdown.to_log().items():
             totals[key] = totals.get(key, 0.0) + value
@@ -96,14 +98,17 @@ def evaluate(model, loader, config: Config, device: str) -> dict[str, float]:
 
 def train(config: Config, output_dir: str | Path = "runs/default") -> None:
     seed_everything(config.train.seed)
-    device = config.train.device if torch.cuda.is_available() else "cpu"
+    device = resolve_device(config.train.device)
+    print(f"training on {device}")
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
     model = SyncNetLite(config).to(device)
     print(f"model has {count_parameters(model):,} trainable parameters")
 
-    optimizer = torch.optim.AdamW(model.parameters(), lr=config.train.learning_rate, betas=(0.9, 0.98))
+    optimizer = torch.optim.AdamW(
+        model.parameters(), lr=config.train.learning_rate, betas=(0.9, 0.98)
+    )
     scheduler = torch.optim.lr_scheduler.LambdaLR(
         optimizer,
         lambda step: noam_schedule(step, config.train.warmup_steps, config.model.d_model),
@@ -129,8 +134,10 @@ def train(config: Config, output_dir: str | Path = "runs/default") -> None:
 
             if state.step % config.train.checkpoint_every == 0:
                 val_logs = evaluate(model, val_loader, config, device)
-                print(f"  eval | " + " ".join(f"{k}={v:.4f}" for k, v in val_logs.items()))
-                save_checkpoint(model, optimizer, state, config, output_dir / f"step{state.step}.pt")
+                print("  eval | " + " ".join(f"{k}={v:.4f}" for k, v in val_logs.items()))
+                save_checkpoint(
+                    model, optimizer, state, config, output_dir / f"step{state.step}.pt"
+                )
 
                 if val_logs["total"] < state.best_val:
                     state.best_val = val_logs["total"]

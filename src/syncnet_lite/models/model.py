@@ -30,9 +30,16 @@ from .variance import DurationPredictor, LengthRegulator, durations_from_log
 
 @dataclass
 class SyncNetOutput:
-    mel_coarse: Tensor
-    mel: Tensor
-    face: Tensor
+    """Forward pass result.
+
+    ``mel``/``mel_coarse`` are None when the audio head is disabled, and ``face``
+    is None when the face head is. That is how B1 (face only) and B2's TTS stage
+    (audio only) are expressed -- see ``ModelConfig.heads``.
+    """
+
+    mel_coarse: Tensor | None
+    mel: Tensor | None
+    face: Tensor | None
     log_durations: Tensor
     frame_lengths: Tensor
     frame_padding_mask: Tensor
@@ -66,21 +73,34 @@ class SyncNetLite(nn.Module):
             dropout=m.dropout,
         )
         self.length_regulator = LengthRegulator(max_frames=m.max_frames)
-        self.audio_head = AudioHead(
-            d_model=m.d_model,
-            n_mels=config.audio.n_mels,
-            n_heads=m.n_heads,
-            d_ff=m.d_ff,
-            n_layers=m.audio_decoder_layers,
-            dropout=m.dropout,
+
+        # Heads are optional so that B1 and the cascade's TTS stage are the same
+        # model under a different config, rather than separate implementations
+        # that can drift apart between experiments.
+        self.heads = m.heads
+        self.audio_head = (
+            AudioHead(
+                d_model=m.d_model,
+                n_mels=config.audio.n_mels,
+                n_heads=m.n_heads,
+                d_ff=m.d_ff,
+                n_layers=m.audio_decoder_layers,
+                dropout=m.dropout,
+            )
+            if "audio" in m.heads
+            else None
         )
-        self.face_head = FaceHead(
-            d_model=m.d_model,
-            n_blendshapes=config.face.n_blendshapes,
-            n_heads=m.n_heads,
-            d_ff=m.d_ff,
-            n_layers=m.face_decoder_layers,
-            dropout=m.dropout,
+        self.face_head = (
+            FaceHead(
+                d_model=m.d_model,
+                n_blendshapes=config.face.n_blendshapes,
+                n_heads=m.n_heads,
+                d_ff=m.d_ff,
+                n_layers=m.face_decoder_layers,
+                dropout=m.dropout,
+            )
+            if "face" in m.heads
+            else None
         )
 
     def forward(
@@ -113,8 +133,11 @@ class SyncNetLite(nn.Module):
         frames, frame_lengths = self.length_regulator(encoded, durations)
         frame_padding_mask = _lengths_to_mask(frame_lengths, frames.size(1))
 
-        mel_coarse, mel = self.audio_head(frames, frame_padding_mask)
-        face = self.face_head(frames, frame_padding_mask)
+        if self.audio_head is not None:
+            mel_coarse, mel = self.audio_head(frames, frame_padding_mask)
+        else:
+            mel_coarse = mel = None
+        face = self.face_head(frames, frame_padding_mask) if self.face_head is not None else None
 
         return SyncNetOutput(
             mel_coarse=mel_coarse,

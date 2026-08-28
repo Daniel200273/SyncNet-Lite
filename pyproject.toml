@@ -20,10 +20,22 @@ dependencies = [
 
 [project.optional-dependencies]
 data = [
-    "librosa>=0.10",      # mel extraction and resampling
+    "librosa>=0.10",      # mel extraction, resampling, Griffin-Lim
     "soundfile>=0.12",    # wav io
-    "g2p-en>=2.1",        # grapheme-to-phoneme (English)
 ]
+face = [
+    # Upper bound is deliberate. mediapipe 1.0.x aborts on macOS arm64 the moment
+    # a FaceLandmarker graph opens -- "Check failed: service_ Service is
+    # unavailable" out of DrishtiMetalHelper, in both IMAGE and VIDEO running
+    # modes, and forcing the CPU delegate does not avoid it. 0.10.35 initialises
+    # its GL context correctly on the same machine and detects on every frame.
+    "mediapipe>=0.10.30,<1.0",
+    "opencv-python>=4.9",  # video decode for the landmarker
+]
+# No g2p here on purpose. GRID's vocabulary is closed, so grapheme-to-phoneme is
+# a dictionary lookup against data/grid.py -- and that same table is what the
+# aligner receives via scripts/prepare_mfa.py. A second G2P authority would let
+# the two drift apart silently.
 dev = [
     "pytest>=7.4",
     "ruff>=0.4",

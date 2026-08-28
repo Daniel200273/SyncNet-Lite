@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check a manifest before training rather than discovering problems at step 40k.
 
-    python scripts/validate_manifest.py --manifest data/processed/train.jsonl
+python scripts/validate_manifest.py --manifest data/processed/train.jsonl
 """
 
 from __future__ import annotations

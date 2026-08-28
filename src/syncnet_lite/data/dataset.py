@@ -43,7 +43,9 @@ class SyncNetDataset(Dataset):
     def __init__(self, manifest: str | Path, config: DataConfig, validate: bool = True) -> None:
         self.root = Path(config.root)
         self.config = config
-        self.records = [json.loads(line) for line in Path(manifest).read_text().splitlines() if line]
+        self.records = [
+            json.loads(line) for line in Path(manifest).read_text().splitlines() if line
+        ]
 
         if validate:
             self.records = [r for r in self.records if self._keep(r)]

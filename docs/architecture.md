@@ -45,7 +45,8 @@ the word.
 
 ## Blendshapes rather than vertices or landmarks
 
-52 ARKit coefficients, sigmoid-bounded.
+51 ARKit coefficients, sigmoid-bounded (MediaPipe's 52 categories minus the
+`_neutral` residual).
 
 - **vs. mesh vertices:** thousands of correlated outputs, most of which have nothing
   to do with speech. Learning the manifold from scratch wastes capacity on cheekbones.

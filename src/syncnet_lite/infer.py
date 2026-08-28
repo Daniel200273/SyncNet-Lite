@@ -16,7 +16,7 @@ import torch
 
 from .config import Config
 from .data.face import smooth
-from .data.text import PAD_ID, phonemes_to_ids, text_to_phonemes
+from .data.text import phonemes_to_ids, text_to_phonemes
 from .models import SyncNetLite, SyncNetOutput
 
 
@@ -34,17 +34,35 @@ def synthesize(
     return model.synthesize(tensor, duration_scale=duration_scale)
 
 
-def mel_to_wav(mel: np.ndarray, config: Config) -> np.ndarray:
-    """Vocode a mel spectrogram to a waveform.
+def mel_to_wav(mel: np.ndarray, config: Config, n_iter: int = 60) -> np.ndarray:
+    """Vocode a log-mel spectrogram to a waveform with Griffin-Lim.
 
-    TODO: implement. Options, roughly in order of quality:
-      - HiFi-GAN, pretrained on LJSpeech; best quality, needs matching mel settings
-      - Griffin-Lim; no training required, sounds metallic, fine for debugging
+    Inverts the exact convention ``data.audio.wav_to_mel`` produces: natural log,
+    power 1.0 (magnitude, not power), matching filterbank bounds. If you change
+    one, change both.
 
-    Start with Griffin-Lim. It will sound bad, and that is useful -- it forces you
-    to judge the model on alignment and prosody before timbre distracts you.
+    Griffin-Lim sounds metallic, and that is genuinely useful for now -- it
+    forces you to judge the model on alignment and prosody before timbre
+    distracts you. None of the comparison-table metrics need a waveform at all;
+    they are computed in mel and blendshape space. Swap in HiFi-GAN
+    (``jik876/hifi-gan``) only once the four systems are trained and compared.
     """
-    raise NotImplementedError
+    import librosa
+
+    magnitudes = np.exp(mel.T.astype(np.float64))  # (T, n_mels) -> (n_mels, T)
+    return librosa.feature.inverse.mel_to_audio(
+        M=magnitudes,
+        sr=config.audio.sample_rate,
+        n_fft=config.audio.n_fft,
+        hop_length=config.audio.hop_length,
+        win_length=config.audio.win_length,
+        window="hann",
+        center=True,
+        power=1.0,
+        n_iter=n_iter,
+        fmin=config.audio.f_min,
+        fmax=config.audio.f_max,
+    ).astype(np.float32)
 
 
 def decimate_to_fps(
@@ -59,7 +77,10 @@ def decimate_to_fps(
     target_times = np.arange(n_target) / target_fps
 
     return np.stack(
-        [np.interp(target_times, source_times, blendshapes[:, c]) for c in range(blendshapes.shape[1])],
+        [
+            np.interp(target_times, source_times, blendshapes[:, c])
+            for c in range(blendshapes.shape[1])
+        ],
         axis=1,
     ).astype(np.float32)
 

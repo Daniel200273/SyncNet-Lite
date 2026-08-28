@@ -11,29 +11,55 @@ import numpy as np
 
 from ..config import AudioConfig
 
+#: Floor applied before the log. Matches the HiFi-GAN reference implementation
+#: (``jik876/hifi-gan``); change it and a pretrained vocoder checkpoint will
+#: receive mels on a different scale than it was trained on.
+MEL_FLOOR = 1e-5
+
 
 def load_wav(path: str, sample_rate: int) -> np.ndarray:
-    """Load a mono waveform, resampling if needed.
+    """Load a mono waveform at ``sample_rate``, resampling if needed.
 
-    TODO: implement with ``soundfile`` + ``librosa.resample``, or ``torchaudio.load``.
-    Return float32 in ``[-1, 1]``, shape ``(n_samples,)``.
+    GRID ships 25 kHz audio and the time base runs at 22050 Hz, so this resamples
+    on essentially every call. ``librosa.load`` with ``sr=`` set does both steps.
     """
-    raise NotImplementedError
+    import librosa
+
+    wav, _ = librosa.load(path, sr=sample_rate, mono=True)
+    return wav.astype(np.float32)
 
 
 def wav_to_mel(wav: np.ndarray, config: AudioConfig) -> np.ndarray:
     """Log-mel spectrogram, shape ``(T, n_mels)``.
 
-    TODO: implement. The conventional recipe:
-      1. STFT with ``n_fft``/``hop_length``/``win_length``, centred, reflect-padded.
-      2. Magnitude -> mel filterbank (``f_min``..``f_max``).
-      3. ``log(clamp(mel, min=1e-5))``.
+    Centred, reflect-padded STFT -> mel filterbank -> natural log with a floor.
+    ``T`` is therefore ``frames_for_samples(len(wav), config)``, which is what the
+    face resampling grid is built against.
 
-    Whatever vocoder you pair with at inference must have been trained on mels built
-    the same way; mismatched normalisation is the single most common cause of a
-    model that trains beautifully and synthesises noise.
+    The mel convention here is the HiFi-GAN one: natural log, floor at
+    :data:`MEL_FLOOR`, no per-utterance mean/variance normalisation. If you pair
+    this with a vocoder trained on a different convention the model will train
+    beautifully and synthesise noise -- that mismatch is the single most common
+    cause of the symptom, and it is silent.
     """
-    raise NotImplementedError
+    import librosa
+
+    mel = librosa.feature.melspectrogram(
+        y=wav,
+        sr=config.sample_rate,
+        n_fft=config.n_fft,
+        hop_length=config.hop_length,
+        win_length=config.win_length,
+        window="hann",
+        center=True,
+        pad_mode="reflect",
+        power=1.0,
+        n_mels=config.n_mels,
+        fmin=config.f_min,
+        fmax=config.f_max,
+    )
+    log_mel = np.log(np.clip(mel, a_min=MEL_FLOOR, a_max=None))
+    return log_mel.T.astype(np.float32)  # (n_mels, T) -> (T, n_mels)
 
 
 def frames_for_samples(n_samples: int, config: AudioConfig) -> int:

@@ -7,15 +7,15 @@ in ``configs/`` are loaded into these via :func:`load_config`.
 THE ONE INVARIANT WORTH PROTECTING
 ----------------------------------
 Audio frames and face frames share a single time base. The mel hop length defines
-it: ``frame_rate = sample_rate / hop_length``. Face capture arrives at 30 or 60 fps
-and is resampled to that rate during preprocessing, so index ``t`` in the mel tensor
+it: ``frame_rate = sample_rate / hop_length``. Face capture arrives at its own rate
+(25 fps for GRID) and is resampled during preprocessing, so index ``t`` in the mel
 and index ``t`` in the blendshape tensor refer to the same instant. Lip sync then
 falls out of the architecture instead of being repaired afterwards.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, asdict
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -40,21 +40,34 @@ class AudioConfig:
 
 @dataclass
 class FaceConfig:
-    n_blendshapes: int = 52
-    """ARKit-style coefficients. Swap for 3DMM expression params if you prefer."""
+    n_blendshapes: int = 51
+    """Coefficients per frame.
 
-    source_fps: float = 60.0
-    """Native capture rate, resampled to ``AudioConfig.frame_rate`` at preprocess time."""
+    51, not 52: MediaPipe's category list opens with ``_neutral``, which is a
+    residual score rather than a blendshape, and ``data.face`` drops it. A true
+    ARKit capture (Live Link Face) gives 52 with no neutral -- set this to 52 if
+    you switch sources."""
+
+    source_fps: float = 25.0
+    """Native capture rate, resampled to ``AudioConfig.frame_rate`` at preprocess
+    time. GRID video is 25 fps."""
 
     clamp: tuple[float, float] = (0.0, 1.0)
+
+    jaw_open_index: int = 24
+    """Channel index of ``jawOpen``, used by the sync loss.
+
+    24 is where it lands in MediaPipe's ordering *after* ``_neutral`` is dropped.
+    VERIFY IT against your first extracted array rather than trusting this
+    default -- ``data.face.find_channel`` will do it by name. A wrong index here
+    does not raise; it silently trains the sync term against an eyelid."""
 
 
 @dataclass
 class TextConfig:
-    vocab_size: int = 192
-    """Must be >= ``len(data.text.SYMBOLS)``, which is 167 for stressed ARPAbet.
-    Left as a round number with headroom so adding symbols does not invalidate
-    existing checkpoints' embedding shapes."""
+    vocab_size: int = 64
+    """Must be >= ``len(data.text.SYMBOLS)``. A little headroom so adding a
+    symbol does not invalidate an existing checkpoint's embedding shape."""
 
     pad_id: int = 0
     use_phonemes: bool = True
@@ -79,6 +92,31 @@ class ModelConfig:
     """Guard rail for the length regulator; prevents a runaway duration prediction
     from allocating a tensor that eats the machine."""
 
+    heads: tuple[str, ...] = ("audio", "face")
+    """Which output heads to build. This field is what makes the four-system
+    comparison a matter of configuration rather than four codebases:
+
+    ==================  ====================  ==================================
+    ``heads``           System                What it isolates
+    ==================  ====================  ==================================
+    ``[audio, face]``   **M**, joint          the proposal
+    ``[face]``          **B1**, single-task   M vs B1 = the multitask effect
+    ``[audio]``         **B2** stage 1 (TTS)  feeds the cascade's face stage
+    ==================  ====================  ==================================
+
+    B1 is therefore M with one head removed and *nothing else changed* -- same
+    encoder, same duration predictor, same length regulator, same teacher-forced
+    durations. Any gap between them is attributable to the auxiliary objective
+    and to nothing else, which is the whole point of the control."""
+
+    def __post_init__(self) -> None:
+        self.heads = tuple(self.heads)
+        unknown = set(self.heads) - {"audio", "face"}
+        if unknown:
+            raise ValueError(f"unknown model.heads: {sorted(unknown)}; valid are 'audio', 'face'")
+        if not self.heads:
+            raise ValueError("model.heads is empty -- the model would have no outputs")
+
 
 @dataclass
 class LossConfig:
@@ -101,7 +139,12 @@ class TrainConfig:
     checkpoint_every: int = 5000
     seed: int = 1234
     num_workers: int = 4
-    device: str = "cuda"
+
+    device: str = "auto"
+    """``auto`` resolves to cuda, then mps, then cpu -- see
+    :func:`resolve_device`. Name a device explicitly to override, in which case
+    it is used as given and will raise if unavailable rather than silently
+    falling back to something forty times slower."""
 
 
 @dataclass
@@ -126,6 +169,30 @@ class Config:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def resolve_device(requested: str = "auto") -> str:
+    """Pick a torch device, preferring accelerators in descending capability.
+
+    ``auto`` tries cuda, then Apple Silicon's ``mps``, then cpu. Anything else is
+    honoured as written and validated, because a config that asks for a GPU and
+    silently trains on CPU is a bug that costs days before anyone notices -- the
+    run does not fail, it just never finishes.
+    """
+    import torch
+
+    if requested != "auto":
+        if requested.startswith("cuda") and not torch.cuda.is_available():
+            raise RuntimeError("config asked for cuda, but no CUDA device is available")
+        if requested == "mps" and not torch.backends.mps.is_available():
+            raise RuntimeError("config asked for mps, but no MPS device is available")
+        return requested
+
+    if torch.cuda.is_available():
+        return "cuda"
+    if torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
 
 
 def load_config(path: str | Path) -> Config:

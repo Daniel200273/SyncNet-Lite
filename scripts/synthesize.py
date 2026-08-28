@@ -17,13 +17,14 @@ from syncnet_lite.train import load_checkpoint
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="configs/base.yaml")
+    parser.add_argument("--config", default="configs/grid.yaml")
     parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--text", required=True)
     parser.add_argument("--out", default="samples/output")
     parser.add_argument("--fps", type=float, default=60.0)
-    parser.add_argument("--duration-scale", type=float, default=1.0,
-                        help="above 1.0 slows speech and face together")
+    parser.add_argument(
+        "--duration-scale", type=float, default=1.0, help="above 1.0 slows speech and face together"
+    )
     parser.add_argument("--device", default="cpu")
     args = parser.parse_args()
 
@@ -41,8 +42,10 @@ def main() -> None:
     animation = decimate_to_fps(face, config.audio.frame_rate, args.fps)
     export_animation(animation, out_path.with_suffix(".json"), fps=args.fps)
 
+    import soundfile
+
     wav = mel_to_wav(mel, config)
-    # TODO: write `wav` to out_path.with_suffix(".wav") once a vocoder is wired up.
+    soundfile.write(out_path.with_suffix(".wav"), wav, config.audio.sample_rate)
     print(f"{mel.shape[0]} frames -> {mel.shape[0] / config.audio.frame_rate:.2f}s")
 
 

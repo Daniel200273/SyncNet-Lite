@@ -1,0 +1,65 @@
+# GRID, single speaker. System B2 stage 1 -- the cascade's TTS front half.
+#
+# Audio head only. Its synthesised mels feed the separately-trained audio-to-face
+# model that forms stage 2, which is the error-propagation path the joint model
+# is meant to avoid.
+#
+# frame_rate = audio.sample_rate / audio.hop_length = 22050 / 256 = 86.13 fps
+# GRID utterances are a fixed 3 seconds, so ~258 frames each.
+
+audio:
+  sample_rate: 22050      # GRID ships 25 kHz; resampled so HiFi-GAN mels stay valid
+  n_fft: 1024
+  hop_length: 256
+  win_length: 1024
+  n_mels: 80
+  f_min: 0.0
+  f_max: 8000.0
+
+face:
+  n_blendshapes: 51       # MediaPipe's 52 categories minus the `_neutral` residual
+  source_fps: 25.0        # GRID video. 25 -> 86.13 is a 3.4x stretch: see README
+  jaw_open_index: 24      # VERIFY against your first extracted array
+
+text:
+  vocab_size: 64
+  pad_id: 0
+  use_phonemes: true
+  language: en-us
+
+model:
+  d_model: 256
+  n_heads: 2
+  d_ff: 1024
+  dropout: 0.1
+  encoder_layers: 4
+  audio_decoder_layers: 4
+  face_decoder_layers: 2
+  duration_predictor_kernel: 3
+  duration_predictor_layers: 2
+  max_frames: 2000
+  heads: [audio]
+
+loss:
+  mel: 1.0
+  face: 0.0               # no face head to train
+  duration: 0.1
+  sync: 0.0               # turn on (~0.05) around 20k steps, not before
+
+train:
+  batch_size: 16
+  learning_rate: 1.0      # Noam-scaled; see train.py::learning_rate_at
+  warmup_steps: 4000
+  max_steps: 60000        # sized for ~1000 utterances, not LJSpeech
+  grad_clip: 1.0
+  log_every: 100
+  checkpoint_every: 5000
+  seed: 1234
+  num_workers: 4
+  device: auto            # cuda -> mps -> cpu
+
+data:
+  root: data/processed
+  train_manifest: data/processed/train.jsonl
+  val_manifest: data/processed/val.jsonl
+  max_frames: 1000

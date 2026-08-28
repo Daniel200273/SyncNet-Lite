@@ -19,8 +19,12 @@ from syncnet_lite.models.variance import LengthRegulator, durations_from_log
 def config() -> Config:
     cfg = Config()
     cfg.model = ModelConfig(
-        d_model=32, n_heads=2, d_ff=64,
-        encoder_layers=1, audio_decoder_layers=1, face_decoder_layers=1,
+        d_model=32,
+        n_heads=2,
+        d_ff=64,
+        encoder_layers=1,
+        audio_decoder_layers=1,
+        face_decoder_layers=1,
         max_frames=200,
     )
     return cfg
@@ -130,15 +134,40 @@ def test_durations_never_drop_a_phoneme():
 
 
 def test_sync_loss_rewards_correlated_signals():
+    jaw = Config().face.jaw_open_index
+    channels = Config().face.n_blendshapes
     frames = 60
     t = torch.linspace(0, 6.28, frames)
     envelope = torch.sin(t)
 
     mel = envelope.reshape(1, frames, 1).repeat(1, 1, 80)
-    aligned = torch.zeros(1, frames, 52)
-    aligned[..., 17] = envelope
-    shifted = torch.zeros(1, frames, 52)
-    shifted[..., 17] = torch.sin(t + 1.57)  # quarter-cycle out of phase
+    aligned = torch.zeros(1, frames, channels)
+    aligned[..., jaw] = envelope
+    shifted = torch.zeros(1, frames, channels)
+    shifted[..., jaw] = torch.sin(t + 1.57)  # quarter-cycle out of phase
 
     mask = torch.zeros(1, frames, dtype=torch.bool)
-    assert sync_loss(mel, aligned, mask) < sync_loss(mel, shifted, mask)
+    assert sync_loss(mel, aligned, mask, jaw) < sync_loss(mel, shifted, mask, jaw)
+
+
+def test_sync_loss_is_blind_to_the_wrong_channel():
+    """Why ``face.jaw_open_index`` has to be verified against real data.
+
+    Point the sync term at a channel the mouth does not drive and it does not
+    fail -- it returns a perfectly finite loss computed against silence. There is
+    no error to catch downstream, which is exactly what makes a wrong index
+    expensive: the run completes and the animation is subtly wrong.
+    """
+    jaw = Config().face.jaw_open_index
+    channels = Config().face.n_blendshapes
+    frames = 60
+    envelope = torch.sin(torch.linspace(0, 6.28, frames))
+
+    mel = envelope.reshape(1, frames, 1).repeat(1, 1, 80)
+    face = torch.zeros(1, frames, channels)
+    face[..., jaw] = envelope
+    mask = torch.zeros(1, frames, dtype=torch.bool)
+
+    wrong = (jaw + 1) % channels
+    assert torch.isfinite(sync_loss(mel, face, mask, wrong))
+    assert sync_loss(mel, face, mask, jaw) < sync_loss(mel, face, mask, wrong)

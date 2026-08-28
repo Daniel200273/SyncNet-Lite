@@ -46,7 +46,7 @@ class DurationPredictor(nn.Module):
 
     def forward(self, x: Tensor, padding_mask: Tensor | None = None) -> Tensor:
         h = x
-        for conv, norm in zip(self.convs, self.norms):
+        for conv, norm in zip(self.convs, self.norms, strict=True):
             h = conv(h.transpose(1, 2)).transpose(1, 2)
             h = self.dropout(torch.relu(norm(h)))
         log_durations = self.projection(h).squeeze(-1)
@@ -80,7 +80,7 @@ class LengthRegulator(nn.Module):
 
         expanded = [
             torch.repeat_interleave(seq, dur, dim=0)
-            for seq, dur in zip(encoded, durations)
+            for seq, dur in zip(encoded, durations, strict=True)
         ]
         padded = nn.utils.rnn.pad_sequence(expanded, batch_first=True)
         return padded, lengths

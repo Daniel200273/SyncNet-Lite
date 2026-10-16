@@ -51,7 +51,8 @@ train:
   log_every: 100
   checkpoint_every: 5000
   seed: 1234
-  num_workers: 4
+  grad_cosine_every: 500   # 0 disables; M only -- needs both heads
+  num_workers: 0        # GRID epochs are ~59 batches; workers cost more than they save
   device: auto            # cuda -> mps -> cpu
 
 data:

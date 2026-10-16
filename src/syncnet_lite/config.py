@@ -138,7 +138,19 @@ class TrainConfig:
     log_every: int = 100
     checkpoint_every: int = 5000
     seed: int = 1234
-    num_workers: int = 4
+    num_workers: int = 0
+
+    grad_cosine_every: int = 0
+    """Log the cosine similarity between the two task gradients on the shared
+    encoder every N steps; 0 disables it. This is the mechanistic evidence for
+    the hypothesis, and it can only be measured *during* training -- leaving it
+    off means re-running to recover it. It costs two extra backward passes, so
+    sample it rather than measuring every step."""
+
+    keep_step_checkpoints: bool = False
+    """Also keep a checkpoint at every eval. ``best.pt`` and ``last.pt`` are
+    always written; the numbered ones are ~150 MB each and 9 runs of them is
+    18 GB for something you will not read."""
 
     device: str = "auto"
     """``auto`` resolves to cuda, then mps, then cpu -- see

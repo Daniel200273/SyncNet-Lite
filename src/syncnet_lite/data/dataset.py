@@ -65,8 +65,10 @@ class SyncNetDataset(Dataset):
             id=record["id"],
             phoneme_ids=torch.tensor(record["phoneme_ids"], dtype=torch.long),
             durations=torch.tensor(record["durations"], dtype=torch.long),
-            mel=torch.from_numpy(np.asarray(mel, dtype=np.float32)),
-            face=torch.from_numpy(np.asarray(face, dtype=np.float32)),
+            # np.array, not asarray: the mmap is read-only, and torch warns
+            # (loudly, once per worker) about wrapping a non-writable buffer.
+            mel=torch.from_numpy(np.array(mel, dtype=np.float32)),
+            face=torch.from_numpy(np.array(face, dtype=np.float32)),
         )
 
 

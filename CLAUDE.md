@@ -89,9 +89,14 @@ Closed vocabulary of 51 words under a fixed six-word grammar
 letters. Consequence: **G2P has no OOV case**, so it is a dictionary lookup, not a
 model. Do not reintroduce `g2p_en` or a neural fallback.
 
-Audio 25 kHz, video **25 fps**, utterances a fixed 3 seconds (~258 frames at
-86.13 fps). Audio is resampled to 22050 Hz so pretrained HiFi-GAN checkpoints work
-on their native mel settings.
+Audio 25 kHz, video **25 fps**, video a fixed 3 seconds. Audio is resampled to
+22050 Hz so pretrained HiFi-GAN checkpoints work on their native mel settings.
+
+Preprocessed, speaker 1 is **1000 utterances / 129k frames / 25 minutes of
+speech** — the wavs are trimmed to the speech region, so utterances run 97-192
+frames (mean 129), not the ~258 a full 3 seconds would give. 25 minutes is small
+for TTS; all four systems get the same data, so the comparison holds, but say so
+in the report rather than letting a reader assume 50 minutes.
 
 **Known limitation, keep it in the report:** 25 fps upsampled to 86.13 fps is a
 3.4× stretch, so blendshapes are band-limited to a 12.5 Hz Nyquist. Plosive
@@ -197,6 +202,31 @@ and **B2 stage 2** (the audio→face model the TTS stage feeds).
 MPS is ~11× faster than CPU here, so the main comparison table (3 seeds × 3
 trained systems ≈ 10 h) runs locally. The scarcity sweep is the part that may
 want rented compute: 7 points × (M + B1) × 3 seeds ≈ 44 h.
+
+**Keep `train.num_workers: 0`.** One epoch is ~59 batches, and PyTorch respawns
+its workers every epoch by default; on macOS each spawned worker re-imports
+torch, which costs far more than loading a few mmap'd `.npy` files. Measured on M:
+0.45 s/step with 4 workers, 0.093 s/step with none — a 4.8× difference, and the
+per-step time *rises* with workers rather than settling. `build_dataloaders` sets
+`persistent_workers` when the count is raised, but there is nothing here to
+parallelise.
+
+## Running an experiment
+
+Every run writes `runs/<name>/metrics.jsonl`: the full config, per-log-interval
+train rows, eval rows, and a closing summary. Nine runs feed one comparison
+table, and a number living only in terminal scrollback is a number you re-train
+to recover.
+
+`train.grad_cosine_every` logs the cosine similarity between the two task
+gradients on the shared encoder. It is the mechanistic evidence for the
+hypothesis and can only be measured *during* training — leaving it at 0 for the
+main runs means re-running them. It is skipped automatically for B1 and B2,
+which have only one head to differentiate.
+
+`--seed`, `--sync-weight` and `--max-steps` override the config from the command
+line, so seeds do not need cloned YAML files — three near-identical configs per
+system is exactly how B1 drifts from M and quietly confounds the comparison.
 
 ## Still to build (the actual experiments)
 

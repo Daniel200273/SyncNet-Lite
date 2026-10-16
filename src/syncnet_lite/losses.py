@@ -88,6 +88,53 @@ def sync_loss(mel: Tensor, face: Tensor, padding_mask: Tensor, jaw_open_index: i
     return (1.0 - correlation).mean()
 
 
+def encoder_gradient_alignment(
+    encoder_parameters, mel_loss: Tensor, face_loss: Tensor
+) -> float | None:
+    """Cosine similarity of the two task gradients on the shared encoder.
+
+    This is the mechanistic evidence for the project's hypothesis. If speech and
+    lip motion really do share an articulatory origin, the two reconstruction
+    objectives should pull the shared encoder in compatible directions, and this
+    should sit positive. Near zero means the tasks are merely coexisting;
+    negative means they are fighting over the representation, and any multitask
+    gain in the comparison table is coming from regularisation rather than from
+    shared structure.
+
+    A negative result here is a real finding and belongs in the report either
+    way -- it is the difference between "multitask helped" and "we know why".
+
+    Measured on the *unweighted* task losses, so it describes the tasks rather
+    than the loss weights chosen for them. Costs two extra backward passes
+    through the encoder, so call it every few hundred steps, not every step.
+    Returns None when either head is absent.
+    """
+    if mel_loss is None or face_loss is None:
+        return None
+
+    params = [p for p in encoder_parameters if p.requires_grad]
+    if not params:
+        return None
+
+    mel_grads = torch.autograd.grad(mel_loss, params, retain_graph=True, allow_unused=True)
+    face_grads = torch.autograd.grad(face_loss, params, retain_graph=True, allow_unused=True)
+
+    flat_mel, flat_face = [], []
+    for gm, gf in zip(mel_grads, face_grads, strict=True):
+        if gm is None or gf is None:
+            continue
+        flat_mel.append(gm.reshape(-1))
+        flat_face.append(gf.reshape(-1))
+    if not flat_mel:
+        return None
+
+    a, b = torch.cat(flat_mel), torch.cat(flat_face)
+    denominator = a.norm() * b.norm()
+    if denominator < 1e-12:
+        return None
+    return float(torch.dot(a, b) / denominator)
+
+
 def compute_loss(
     output: SyncNetOutput,
     mel_target: Tensor,
